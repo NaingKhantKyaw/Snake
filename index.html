@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Telegram Snake Game</title>
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--tg-theme-bg-color, #1a1a2e);
+      color: var(--tg-theme-text-color, #ffffff);
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .header {
+      margin-bottom: 10px;
+      font-size: 20px;
+      font-weight: bold;
+    }
+    canvas {
+      background-color: #16213e;
+      border: 3px solid #0f3460;
+      border-radius: 10px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+    }
+    .controls {
+      margin-top: 20px;
+      display: grid;
+      grid-template-columns: repeat(3, 60px);
+      gap: 10px;
+    }
+    .btn {
+      width: 60px;
+      height: 60px;
+      font-size: 24px;
+      background-color: #0f3460;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+    .btn:active {
+      background-color: #e94560;
+    }
+    .empty { visibility: hidden; }
+  </style>
+</head>
+<body>
+
+  <div class="header">Score: <span id="score">0</span></div>
+  <canvas id="gameCanvas" width="300" height="300"></canvas>
+
+  <!-- ဖုန်းအတွက် နှိပ်ရမည့် ခလုတ်များ -->
+  <div class="controls">
+    <div class="empty"></div>
+    <button class="btn" onclick="changeDirection('UP')">▲</button>
+    <div class="empty"></div>
+    <button class="btn" onclick="changeDirection('LEFT')">◀</button>
+    <button class="btn" onclick="changeDirection('DOWN')">▼</button>
+    <button class="btn" onclick="changeDirection('RIGHT')">▶</button>
+  </div>
+
+  <script>
+    // Telegram App ကို အသင့်ပြင်ဆင်ခြင်း
+    const tg = window.Telegram.WebApp;
+    tg.expand(); // မျက်နှာပြင်အပြည့် ဖွင့်ရန်
+
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreElement = document.getElementById("score");
+
+    const box = 15; // မြွေနှင့် အစာ အရွယ်အစား
+    const canvasSize = 300;
+    let score = 0;
+
+    let snake = [{ x: 150, y: 150 }];
+    let food = generateFood();
+    let d = "RIGHT"; // စတင်သွားမည့် ဦးတည်ချက်
+
+    // Keyboard (ကွန်ပျူတာ) အတွက်
+    document.addEventListener("keydown", (event) => {
+      if (event.keyCode == 37) changeDirection("LEFT");
+      else if (event.keyCode == 38) changeDirection("UP");
+      else if (event.keyCode == 39) changeDirection("RIGHT");
+      else if (event.keyCode == 40) changeDirection("DOWN");
+    });
+
+    function changeDirection(newDir) {
+      if (newDir == "LEFT" && d != "RIGHT") d = "LEFT";
+      else if (newDir == "UP" && d != "DOWN") d = "UP";
+      else if (newDir == "RIGHT" && d != "LEFT") d = "RIGHT";
+      else if (newDir == "DOWN" && d != "UP") d = "DOWN";
+    }
+
+    function generateFood() {
+      return {
+        x: Math.floor(Math.random() * (canvasSize / box)) * box,
+        y: Math.floor(Math.random() * (canvasSize / box)) * box
+      };
+    }
+
+    function collision(head, array) {
+      for (let i = 0; i < array.length; i++) {
+        if (head.x == array[i].x && head.y == array[i].y) return true;
+      }
+      return false;
+    }
+
+    function draw() {
+      // နောက်ခံ ရှင်းလင်းခြင်း
+      ctx.fillStyle = "#16213e";
+      ctx.fillRect(0, 0, canvasSize, canvasSize);
+
+      // မြွေကို ဆွဲခြင်း
+      for (let i = 0; i < snake.length; i++) {
+        ctx.fillStyle = (i == 0) ? "#4ecca3" : "#45b293";
+        ctx.fillRect(snake[i].x, snake[i].y, box - 1, box - 1);
+      }
+
+      // အစာကို ဆွဲခြင်း
+      ctx.fillStyle = "#e94560";
+      ctx.fillRect(food.x, food.y, box - 1, box - 1);
+
+      let snakeX = snake[0].x;
+      let snakeY = snake[0].y;
+
+      if (d == "LEFT") snakeX -= box;
+      if (d == "UP") snakeY -= box;
+      if (d == "RIGHT") snakeX += box;
+      if (d == "DOWN") snakeY += box;
+
+      // အစာစားမိလျှင်
+      if (snakeX == food.x && snakeY == food.y) {
+        score++;
+        scoreElement.innerText = score;
+        food = generateFood();
+      } else {
+        snake.pop();
+      }
+
+      let newHead = { x: snakeX, y: snakeY };
+
+      // နံရံ သို့မဟုတ် ကိုယ်တိုင် တိုက်မိလျှင် Game Over
+      if (
+        snakeX < 0 || snakeY < 0 ||
+        snakeX >= canvasSize || snakeY >= canvasSize ||
+        collision(newHead, snake)
+      ) {
+        clearInterval(game);
+        if (tg.showAlert) {
+          tg.showAlert("Game Over! ရမှတ်: " + score, () => {
+            location.reload(); // ပြန်စရန်
+          });
+        } else {
+          alert("Game Over! ရမှတ်: " + score);
+          location.reload();
+        }
+        return;
+      }
+
+      snake.unshift(newHead);
+    }
+
+    // ဂိမ်းအမြန်နှုန်း (120ms တစ်ခါ run မည်)
+    let game = setInterval(draw, 120);
+  </script>
+</body>
+</html>
