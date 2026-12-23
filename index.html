@@ -4,12 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Telegram Snake Game</title>
-  <!-- Telegram WebApp SDK -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     body {
       margin: 0;
-      padding: 0;
+      padding: 12px;
       background-color: var(--tg-theme-bg-color, #1a1a2e);
       color: var(--tg-theme-text-color, #ffffff);
       font-family: sans-serif;
@@ -17,12 +16,21 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      height: 100vh;
+      min-height: 100vh;
+      box-sizing: border-box;
       overflow: hidden;
+      touch-action: none;
     }
-    .header {
+    .player {
+      font-size: 14px;
+      opacity: 0.85;
+      margin-bottom: 6px;
+    }
+    .scoreboard {
+      display: flex;
+      gap: 20px;
       margin-bottom: 10px;
-      font-size: 20px;
+      font-size: 18px;
       font-weight: bold;
     }
     canvas {
@@ -30,17 +38,18 @@
       border: 3px solid #0f3460;
       border-radius: 10px;
       box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+      touch-action: none;
     }
     .controls {
-      margin-top: 20px;
+      margin-top: 16px;
       display: grid;
-      grid-template-columns: repeat(3, 60px);
-      gap: 10px;
+      grid-template-columns: repeat(3, 58px);
+      gap: 8px;
     }
     .btn {
-      width: 60px;
-      height: 60px;
-      font-size: 24px;
+      width: 58px;
+      height: 58px;
+      font-size: 22px;
       background-color: #0f3460;
       color: white;
       border: none;
@@ -55,14 +64,23 @@
       background-color: #e94560;
     }
     .empty { visibility: hidden; }
+    .hint {
+      margin-top: 10px;
+      font-size: 12px;
+      opacity: 0.7;
+    }
   </style>
 </head>
 <body>
 
-  <div class="header">Score: <span id="score">0</span></div>
+  <div class="player">Player: <span id="playerName">Guest</span></div>
+  <div class="scoreboard">
+    <div>Score: <span id="score">0</span></div>
+    <div>Best: <span id="bestScore">0</span></div>
+  </div>
+
   <canvas id="gameCanvas" width="300" height="300"></canvas>
 
-  <!-- ဖုန်းအတွက် နှိပ်ရမည့် ခလုတ်များ -->
   <div class="controls">
     <div class="empty"></div>
     <button class="btn" onclick="changeDirection('UP')">▲</button>
@@ -71,25 +89,36 @@
     <button class="btn" onclick="changeDirection('DOWN')">▼</button>
     <button class="btn" onclick="changeDirection('RIGHT')">▶</button>
   </div>
+  <div class="hint">Swipe on board, use buttons, or Arrow keys</div>
 
   <script>
-    // Telegram App ကို အသင့်ပြင်ဆင်ခြင်း
     const tg = window.Telegram.WebApp;
-    tg.expand(); // မျက်နှာပြင်အပြည့် ဖွင့်ရန်
+    tg.expand();
+
+    const user = tg.initDataUnsafe && tg.initDataUnsafe.user;
+    if (user && user.first_name) {
+      document.getElementById("playerName").innerText = user.first_name;
+    }
 
     const canvas = document.getElementById("gameCanvas");
     const ctx = canvas.getContext("2d");
     const scoreElement = document.getElementById("score");
+    const bestElement = document.getElementById("bestScore");
 
-    const box = 15; // မြွေနှင့် အစာ အရွယ်အစား
+    const box = 15;
     const canvasSize = 300;
+    const BEST_KEY = "tg_snake_best_score";
+
     let score = 0;
+    let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestElement.innerText = bestScore;
 
     let snake = [{ x: 150, y: 150 }];
     let food = generateFood();
-    let d = "RIGHT"; // စတင်သွားမည့် ဦးတည်ချက်
+    let d = "RIGHT";
+    let nextDir = "RIGHT";
+    let isGameOver = false;
 
-    // Keyboard (ကွန်ပျူတာ) အတွက်
     document.addEventListener("keydown", (event) => {
       if (event.keyCode == 37) changeDirection("LEFT");
       else if (event.keyCode == 38) changeDirection("UP");
@@ -97,18 +126,45 @@
       else if (event.keyCode == 40) changeDirection("DOWN");
     });
 
+    // Swipe controls on canvas
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    canvas.addEventListener("touchstart", (e) => {
+      const t = e.touches[0];
+      touchStartX = t.clientX;
+      touchStartY = t.clientY;
+    }, { passive: true });
+
+    canvas.addEventListener("touchend", (e) => {
+      const t = e.changedTouches[0];
+      const dx = t.clientX - touchStartX;
+      const dy = t.clientY - touchStartY;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+
+      if (Math.abs(dx) > Math.abs(dy)) {
+        changeDirection(dx > 0 ? "RIGHT" : "LEFT");
+      } else {
+        changeDirection(dy > 0 ? "DOWN" : "UP");
+      }
+    }, { passive: true });
+
     function changeDirection(newDir) {
-      if (newDir == "LEFT" && d != "RIGHT") d = "LEFT";
-      else if (newDir == "UP" && d != "DOWN") d = "UP";
-      else if (newDir == "RIGHT" && d != "LEFT") d = "RIGHT";
-      else if (newDir == "DOWN" && d != "UP") d = "DOWN";
+      if (newDir == "LEFT" && d != "RIGHT") nextDir = "LEFT";
+      else if (newDir == "UP" && d != "DOWN") nextDir = "UP";
+      else if (newDir == "RIGHT" && d != "LEFT") nextDir = "RIGHT";
+      else if (newDir == "DOWN" && d != "UP") nextDir = "DOWN";
     }
 
     function generateFood() {
-      return {
-        x: Math.floor(Math.random() * (canvasSize / box)) * box,
-        y: Math.floor(Math.random() * (canvasSize / box)) * box
-      };
+      let pos;
+      do {
+        pos = {
+          x: Math.floor(Math.random() * (canvasSize / box)) * box,
+          y: Math.floor(Math.random() * (canvasSize / box)) * box
+        };
+      } while (snake.some(seg => seg.x === pos.x && seg.y === pos.y));
+      return pos;
     }
 
     function collision(head, array) {
@@ -118,21 +174,41 @@
       return false;
     }
 
+    function resetGame() {
+      score = 0;
+      scoreElement.innerText = score;
+      snake = [{ x: 150, y: 150 }];
+      d = "RIGHT";
+      nextDir = "RIGHT";
+      food = generateFood();
+      isGameOver = false;
+    }
+
     function draw() {
-      // နောက်ခံ ရှင်းလင်းခြင်း
       ctx.fillStyle = "#16213e";
       ctx.fillRect(0, 0, canvasSize, canvasSize);
 
-      // မြွေကို ဆွဲခြင်း
       for (let i = 0; i < snake.length; i++) {
         ctx.fillStyle = (i == 0) ? "#4ecca3" : "#45b293";
         ctx.fillRect(snake[i].x, snake[i].y, box - 1, box - 1);
       }
 
-      // အစာကို ဆွဲခြင်း
       ctx.fillStyle = "#e94560";
       ctx.fillRect(food.x, food.y, box - 1, box - 1);
 
+      if (isGameOver) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+        ctx.fillRect(0, 0, canvasSize, canvasSize);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 22px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Game Over", canvasSize / 2, canvasSize / 2 - 14);
+        ctx.font = "15px sans-serif";
+        ctx.fillText("Tap board to restart", canvasSize / 2, canvasSize / 2 + 18);
+        return;
+      }
+
+      d = nextDir;
       let snakeX = snake[0].x;
       let snakeY = snake[0].y;
 
@@ -141,10 +217,14 @@
       if (d == "RIGHT") snakeX += box;
       if (d == "DOWN") snakeY += box;
 
-      // အစာစားမိလျှင်
       if (snakeX == food.x && snakeY == food.y) {
         score++;
         scoreElement.innerText = score;
+        if (score > bestScore) {
+          bestScore = score;
+          bestElement.innerText = bestScore;
+          localStorage.setItem(BEST_KEY, bestScore);
+        }
         food = generateFood();
       } else {
         snake.pop();
@@ -152,20 +232,14 @@
 
       let newHead = { x: snakeX, y: snakeY };
 
-      // နံရံ သို့မဟုတ် ကိုယ်တိုင် တိုက်မိလျှင် Game Over
       if (
         snakeX < 0 || snakeY < 0 ||
         snakeX >= canvasSize || snakeY >= canvasSize ||
         collision(newHead, snake)
       ) {
-        clearInterval(game);
-        if (tg.showAlert) {
-          tg.showAlert("Game Over! ရမှတ်: " + score, () => {
-            location.reload(); // ပြန်စရန်
-          });
-        } else {
-          alert("Game Over! ရမှတ်: " + score);
-          location.reload();
+        isGameOver = true;
+        if (tg.HapticFeedback) {
+          tg.HapticFeedback.notificationOccurred("error");
         }
         return;
       }
@@ -173,8 +247,11 @@
       snake.unshift(newHead);
     }
 
-    // ဂိမ်းအမြန်နှုန်း (120ms တစ်ခါ run မည်)
-    let game = setInterval(draw, 120);
+    canvas.addEventListener("click", () => {
+      if (isGameOver) resetGame();
+    });
+
+    setInterval(draw, 120);
   </script>
 </body>
 </html>
